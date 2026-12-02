@@ -41,6 +41,16 @@ def _effective_base():
         return BASE_URL or GEMINI_OPENAI_BASE  # 未設定就用 Gemini 預設端點
     return BASE_URL
 
+
+def is_gemini4_model(provider: str, model: str) -> bool:
+    """判斷是否為 Gemini 4 系列原生推理模型（如 gemini-4-neon / gemini-4-carbon）。"""
+    if (provider or "").lower() != "gemini":
+        return False
+    m = (model or "").strip().lower()
+    if m.startswith("models/"):
+        m = m[len("models/"):]
+    return m.startswith("gemini-4")
+
 MAX_CONTENT_CHARS = 30000  # 網頁文字超過此長度會截斷 (main_model context 128k, 此值很保守)
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) WebCheckBot/1.0"
@@ -156,14 +166,22 @@ def ask_ai(question: str, page_text: str, url: str) -> str:
 
 def _ask_openai(user: str) -> str:
     """OpenAI 相容 API(OpenAI / 地端 / Gemini OpenAI 端點 / OpenRouter / Groq)。"""
-    payload = json.dumps({
+    body = {
         "model": MODEL,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user},
         ],
-        "temperature": 0.1,
-    }).encode("utf-8")
+    }
+    if is_gemini4_model(PROVIDER, MODEL):
+        # Gemini 4 (Neon / Carbon) 為原生推理模型，忽略 temperature，改以 reasoning_effort 控制思考深度
+        effort = getattr(config, "AI_REASONING_EFFORT", None) or (
+            "medium" if "carbon" in str(MODEL or "").lower() else "low"
+        )
+        body["reasoning_effort"] = effort
+    else:
+        body["temperature"] = 0.1
+    payload = json.dumps(body).encode("utf-8")
     req = urllib.request.Request(
         f"{_effective_base()}/chat/completions", data=payload,
         headers={"Content-Type": "application/json",
@@ -171,7 +189,7 @@ def _ask_openai(user: str) -> str:
         method="POST")
     with urllib.request.urlopen(req, timeout=300) as resp:
         data = json.loads(resp.read().decode("utf-8"))
-    return data["choices"][0]["message"]["content"]
+    return data["choices"][0]["message"].get("content") or ""
 
 
 def _ask_anthropic(user: str) -> str:
@@ -210,12 +228,12 @@ def main() -> int:
         print(text)
         return 0
 
-    print(f"[判讀] 使用地端模型 {MODEL} @ {BASE_URL}")
+    print(f"[判讀] 使用模型 {MODEL} ({PROVIDER}) @ {_effective_base()}")
     try:
         answer = ask_ai(question, text, url)
     except Exception as e:
         print(f"[錯誤] AI 呼叫失敗: {e}")
-        print("請確認地端 AI 服務已啟動, 且 AI_BASE_URL / AI_MODEL 設定正確")
+        print("請確認 AI 服務連線正常, 且 ai_provider / ai_model / ai_api_key 設定正確")
         return 3
 
     print("=" * 60)

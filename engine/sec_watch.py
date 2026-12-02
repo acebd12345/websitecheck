@@ -1766,7 +1766,7 @@ AI_TRIAGE_USER_PROMPT = """請分析以下資安公告，判斷是否能透過�
 
 
 def _ask_ai_json(advisory_text: str) -> dict | None:
-    """使用專屬 JSON System Prompt 呼叫 config 設定之 AI 供應商（模型取自 config.SEC_WATCH_AI_MODEL：可由 sec_watch_ai_model 指定；未設時 gemini 供應商預設 gemini-4-argon，其他供應商沿用 ai_model）。"""
+    """使用專屬 JSON System Prompt 呼叫 config 設定之 AI 供應商（模型取自 config.SEC_WATCH_AI_MODEL：可由 sec_watch_ai_model 指定；未設時 gemini 供應商預設 gemini-4-carbon，其他供應商沿用 ai_model）。"""
     import webcheck_ai
     model = (getattr(config, "SEC_WATCH_AI_MODEL", None) or webcheck_ai.MODEL or "").strip()
     if not model or "your_model" in model.lower():
@@ -1794,14 +1794,19 @@ def _ask_ai_json(advisory_text: str) -> dict | None:
         base = custom_base or (webcheck_ai.GEMINI_OPENAI_BASE if provider == "gemini" else webcheck_ai._effective_base())
         if not base or "YOUR-" in base.upper():
             return None
-        payload = json.dumps({
+        body = {
             "model": model,
             "messages": [
                 {"role": "system", "content": AI_JSON_SYSTEM_PROMPT},
                 {"role": "user", "content": user_msg},
             ],
-            "temperature": 0.0,
-        }).encode("utf-8")
+        }
+        if webcheck_ai.is_gemini4_model(provider, model):
+            # Gemini 4 (Carbon / Neon) 忽略 temperature，資安規則生成預設啟用 high 推理深度
+            body["reasoning_effort"] = getattr(config, "SEC_WATCH_AI_REASONING_EFFORT", None) or "high"
+        else:
+            body["temperature"] = 0.0
+        payload = json.dumps(body).encode("utf-8")
         req = urllib.request.Request(
             f"{base}/chat/completions",
             data=payload,
@@ -1813,7 +1818,7 @@ def _ask_ai_json(advisory_text: str) -> dict | None:
         )
         with urllib.request.urlopen(req, timeout=180, context=_ssl_verified_context()) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        raw_ans = data["choices"][0]["message"]["content"]
+        raw_ans = data["choices"][0]["message"].get("content") or ""
 
     m = re.search(r"\{.*\}", raw_ans or "", flags=re.S)
     if not m:

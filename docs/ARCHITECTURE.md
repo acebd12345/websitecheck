@@ -37,7 +37,7 @@ flowchart TD
         SW_T1["Track 1：165 黑名單正規化與子網域收斂<br/>(private/gov_blacklist.json)"]
         SW_GATE["Track 2：雙層規則守門員 (免呼叫 AI)<br/>(守門員A 底層架構白名單 + 守門員B 重大風險門檻)"]
         SW_P1["路徑 1：管理主表架構直查 (ARCH_INVENTORY)<br/>比對管理主表「系統語言與架構」匯出受影響站 CSV"]
-        SW_P2["路徑 2：供應鏈污染 / 手動通報規則生成 (TEMP_TASK)<br/>mask_pii() + 高階模型 sec_watch_ai_model (gemini-4-argon)<br/>ReDoS 防護 + AST 語法樹白名單 + 3 站試跑 → task_id.py"]
+        SW_P2["路徑 2：供應鏈污染 / 手動通報規則生成 (TEMP_TASK)<br/>mask_pii() + 高階模型 sec_watch_ai_model (gemini-4-carbon)<br/>ReDoS 防護 + AST 語法樹白名單 + 3 站試跑 → task_id.py"]
     end
 
     subgraph Pipeline["全府 466 站四階段深度稽核主線 (engine/full_overnight.py)"]
@@ -46,7 +46,7 @@ flowchart TD
             AL["外部連結稽核引擎 (daily/audit_links.py)<br/>BFS 爬巡：依管理主表「內容抓取方式」約 92% 站全程靜態 HTTP，<br/>僅 playwright 站(約 8%)經 detect_shell 判空殼才渲染<br/>攔截站內 3xx 跨網域跳板 (EXT_REDIRECT)<br/>先於 DNS 比對 165 黑名單 + 敏感詞邊界初篩 + 根路徑探測"]
             COMP["合規與被動架構/資安檢測 (engine/compliance.py)<br/>HTTPS/TLS/HSTS/RWD/無障礙 + 11 大類系統架構指紋識別<br/>+ CSP/Cookie/PHP EOL 檢視；合規檢核=是 加跑站內深爬 (deep_check.py)"]
         end
-        Stage2["階段 2：AI 全文語意複查 (monthly/webcheck_ai.py)<br/>抓前 4,000 字 + mask_pii() 個資遮蔽<br/>輕量模型 ai_model (gemini-2.5-flash-lite / 地端 vLLM)<br/>判讀 A(博弈色情) / B(停放出售) / C(宣導誤報排除) / ?(待確認)"]
+        Stage2["階段 2：AI 全文語意複查 (monthly/webcheck_ai.py)<br/>抓前 4,000 字 + mask_pii() 個資遮蔽<br/>日常主力模型 ai_model (gemini-4-neon / 地端 vLLM)<br/>判讀 A(博弈色情) / B(停放出售) / C(宣導誤報排除) / ?(待確認)"]
         Stage3["階段 3：HTML/HTTP 入侵證據分析 (characterize)<br/>剖析原始碼判定異常類型：植入隱藏連結 / 網域易主 / 可見注入 / 停放失效"]
         Stage4["階段 4：報告產製與分機關通報 (report_html.py / mailer.py)<br/>產出單站與全市 HTML/PDF 報告 + 三桶風險分流"]
     end
@@ -174,14 +174,14 @@ sequenceDiagram
     participant Sheet as Google 試算表管理主表
     participant SW as sec_watch (165 + KEV/TWCERT)
     participant S1 as 階段1: 爬蟲 + 合規/11類架構
-    participant AI_Lite as 階段2: 輕量 AI (gemini-2.5-flash-lite)
+    participant AI_Lite as 階段2: 主力 AI (gemini-4-neon)
     participant S3 as 階段3: HTML 入侵證據分析
     participant Mail as 階段4: report_html + mailer (relay)
 
     Cron->>Sheet: 1. scan_settings.refresh() + page_budget.refresh_csv()
     Cron->>SW: 2. refresh_blacklist() 同步 165 涉詐黑名單 (Track 1)
     Cron->>SW: 3. run_advisory_watch() 巡檢 CISA KEV / TWCERT (Track 2)
-    SW-->>Mail: 若命中底層架構(CSV)或供應鏈(gemini-4-argon 產 .py) → 寄信通知管理員
+    SW-->>Mail: 若命中底層架構(CSV)或供應鏈(gemini-4-carbon 產 .py) → 寄信通知管理員
 
     Cron->>S1: 4. ProcessPoolExecutor 平行掃描當日排程站點
     S1->>S1: 依「內容抓取方式」決定渲染 (約 92% 靜態 HTTP / 8% playwright 站)
@@ -248,7 +248,7 @@ sequenceDiagram
 - **Track 1（結構化黑名單）**：自動同步 `data.gov.tw` 165 反詐騙兩大資料集與 `scan_settings` 的 `gov_blacklist_extra`，排除共用平台整域封鎖、收斂大量涉詐子網域，寫入 `private/gov_blacklist.json`，於外部連結檢測時自動生效。
 - **Track 2（雙層規則守門員 & 雙軌分流處置）**：巡檢 CISA KEV 結構化 JSON 與 TWCERT/CC RSS，先以**守門員 A（僅比對標題之底層語言/伺服器/共用平台白名單）**直接剔除個別民間公司私用系統（免呼叫 AI、不產檔），再以**守門員 B（KEV / CVSS >= 8.5 / RCE / SQLi / 認證繞過 / 在野利用）**把關重大風險：
   1. **路徑 1（`ARCH_INVENTORY` 管理主表架構直查）**：針對 PHP、ASP.NET、IIS、Java/HyWeb、Node.js、WordPress、CCMS 等底層架構漏洞，直接查詢管理主表「系統語言與架構」欄匯出 `sec_arch_<YYYYMMDD>_<tech>.csv` 寄給管理員（不產出 `task_*.py`；可隨時用 `--fill-arch` 快速回填全府 466 站架構欄位）。
-  2. **路徑 2（`TEMP_TASK` 臨時清查腳本草稿）**：僅針對外部腳本供應鏈污染（如 `polyfill.io`）或管理員手動 `--from-url` / `--from-text`，才呼叫高階模型（可由 `config.sec_watch_ai_model` 獨立指定如 `gemini-4-argon`，與日常外部連結初篩之輕量 `ai_model` 如 `gemini-2.5-flash-lite` 依任務分流）產出 `private/sec_tasks/task_<id>.py`，管理員確認後執行 `--run-task <id> --mail` 即可完成全府 466 站首頁清查。
+  2. **路徑 2（`TEMP_TASK` 臨時清查腳本草稿）**：僅針對外部腳本供應鏈污染（如 `polyfill.io`）或管理員手動 `--from-url` / `--from-text`，才呼叫高階模型（可由 `config.sec_watch_ai_model` 獨立指定如 `gemini-4-carbon`，與日常外部連結初篩之 `ai_model` 如 `gemini-4-neon` 依任務分流）產出 `private/sec_tasks/task_<id>.py`，管理員確認後執行 `--run-task <id> --mail` 即可完成全府 466 站首頁清查。
 
 ---
 

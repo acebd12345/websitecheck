@@ -29,17 +29,23 @@ def _abspath(v):
 
 
 # ── 設定值 ──
+AI_PROVIDER = get("ai_provider", "openai") or "openai"
 AI_BASE_URL = get("ai_base_url")
-AI_MODEL = get("ai_model")
+AI_MODEL = (
+    get("ai_model")
+    or ("gemini-4-neon" if str(AI_PROVIDER).lower() == "gemini" else None)
+)
 AI_API_KEY = get("ai_api_key", "none")
-# 資安情資規則生成可獨立指定高階推理模型（Gemini 供應商預設用 gemini-4-argon，其他供應商未設則沿用 AI_MODEL）
-SEC_WATCH_AI_PROVIDER = get("sec_watch_ai_provider") or get("ai_provider", "openai")
+AI_REASONING_EFFORT = get("ai_reasoning_effort")
+# 資安情資規則生成可獨立指定高階推理模型（Gemini 供應商預設用 gemini-4-carbon，其他供應商未設則沿用 AI_MODEL）
+SEC_WATCH_AI_PROVIDER = get("sec_watch_ai_provider") or AI_PROVIDER
 SEC_WATCH_AI_BASE_URL = get("sec_watch_ai_base_url") if get("sec_watch_ai_base_url") is not None else AI_BASE_URL
 SEC_WATCH_AI_MODEL = (
     get("sec_watch_ai_model")
-    or ("gemini-4-argon" if str(SEC_WATCH_AI_PROVIDER).lower() == "gemini" else AI_MODEL)
+    or ("gemini-4-carbon" if str(SEC_WATCH_AI_PROVIDER).lower() == "gemini" else AI_MODEL)
 )
 SEC_WATCH_AI_API_KEY = get("sec_watch_ai_api_key") or AI_API_KEY
+SEC_WATCH_AI_REASONING_EFFORT = get("sec_watch_ai_reasoning_effort")
 GA_KEY_FILE = _abspath(get("ga_key_file", "private/ga-service-account.json"))
 MASTER_SHEET_ID = get("master_sheet_id")
 # 唯一站清單母表(原 TCGweb466站清單;原「主設定表」已併入退役)。

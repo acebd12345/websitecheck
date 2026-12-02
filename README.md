@@ -26,7 +26,7 @@ flowchart TD
         SW_T1["Track 1：165 黑名單正規化與子網域收斂<br/>(private/gov_blacklist.json)"]
         SW_GATE["Track 2：雙層規則守門員 (免呼叫 AI)<br/>(守門員A 底層架構白名單 + 守門員B 重大風險門檻)"]
         SW_P1["路徑 1：管理主表架構直查 (ARCH_INVENTORY)<br/>比對管理主表「系統語言與架構」匯出受影響站 CSV"]
-        SW_P2["路徑 2：供應鏈污染 / 手動通報規則生成 (TEMP_TASK)<br/>mask_pii() + 高階模型 sec_watch_ai_model (gemini-4-argon)<br/>ReDoS 防護 + AST 語法樹白名單 + 3 站試跑 → task_id.py"]
+        SW_P2["路徑 2：供應鏈污染 / 手動通報規則生成 (TEMP_TASK)<br/>mask_pii() + 高階模型 sec_watch_ai_model (gemini-4-carbon)<br/>ReDoS 防護 + AST 語法樹白名單 + 3 站試跑 → task_id.py"]
     end
 
     subgraph Pipeline["全府 466 站四階段深度稽核主線 (engine/full_overnight.py)"]
@@ -35,7 +35,7 @@ flowchart TD
             AL["外部連結稽核引擎 (daily/audit_links.py)<br/>BFS 爬巡：依管理主表「內容抓取方式」約 92% 站全程靜態 HTTP，<br/>僅 playwright 站(約 8%)經 detect_shell 判空殼才渲染<br/>攔截站內 3xx 跨網域跳板 (EXT_REDIRECT)<br/>先於 DNS 比對 165 黑名單 + 敏感詞邊界初篩 + 根路徑探測"]
             COMP["合規與被動架構/資安檢測 (engine/compliance.py)<br/>HTTPS/TLS/HSTS/RWD/無障礙 + 11 大類系統架構指紋識別<br/>+ CSP/Cookie/PHP EOL 檢視；合規檢核=是 加跑站內深爬 (deep_check.py)"]
         end
-        Stage2["階段 2：AI 全文語意複查 (monthly/webcheck_ai.py)<br/>抓前 4,000 字 + mask_pii() 個資遮蔽<br/>輕量模型 ai_model (gemini-2.5-flash-lite / 地端 vLLM)<br/>判讀 A(博弈色情) / B(停放出售) / C(宣導誤報排除) / ?(待確認)"]
+        Stage2["階段 2：AI 全文語意複查 (monthly/webcheck_ai.py)<br/>抓前 4,000 字 + mask_pii() 個資遮蔽<br/>日常主力模型 ai_model (gemini-4-neon / 地端 vLLM)<br/>判讀 A(博弈色情) / B(停放出售) / C(宣導誤報排除) / ?(待確認)"]
         Stage3["階段 3：HTML/HTTP 入侵證據分析 (characterize)<br/>剖析原始碼判定異常類型：植入隱藏連結 / 網域易主 / 可見注入 / 停放失效"]
         Stage4["階段 4：報告產製與分機關通報 (report_html.py / mailer.py)<br/>產出單站與全市 HTML/PDF 報告 + 三桶風險分流"]
     end
@@ -102,14 +102,14 @@ pip install -r requirements.txt
 
 ### AI 供應商（依任務分流使用不同模型，送審前自動經 `mask_pii` 遮蔽個資）
 
-- **日常外部連結語意判讀（`ai_model`）**：高頻、大量外部網頁之 A/B/C 語意分類，建議設定輕量快速模型（如 `gemini-2.5-flash-lite`）以控制成本。
-- **資安情資規則與清查腳本生成（`sec_watch_ai_model`，選填）**：低頻、需要較高判讀準確度與撰寫正規表示式之 `sec_watch` 任務，可獨立指定高階模型（如 `gemini-4-argon`；留空時，`ai_provider=gemini` 預設用 `gemini-4-argon`，其他供應商沿用 `ai_model`）。
+- **日常外部連結語意判讀（`ai_model`）**：高頻、大量外部網頁之 A/B/C 語意分類，建議設定高效能主力模型（如 `gemini-4-neon`，預設啟用 `reasoning_effort="low"` 兼顧準確度與回應速度；`ai_provider=gemini` 未填時預設 `gemini-4-neon`）。
+- **資安情資規則與清查腳本生成（`sec_watch_ai_model`，選填）**：低頻、需要深度推理與撰寫正規表示式之 `sec_watch` 任務，可獨立指定高階推理模型（如 `gemini-4-carbon`，預設啟用 `reasoning_effort="high"`；留空時，`ai_provider=gemini` 預設用 `gemini-4-carbon`，其他供應商沿用 `ai_model`）。
 
 | `ai_provider` | 走法 | `ai_model`（外部連結初篩）範例 | `sec_watch_ai_model`（規則生成）範例 | 需裝套件 |
 |---|---|---|---|---|
 | `openai` | OpenAI 相容 HTTP（地端 vLLM/Ollama，或 OpenAI/OpenRouter/Groq）| `gpt-4o-mini` / 地端模型 | `gpt-4o` / 地端高階模型 | 無 |
 | `anthropic` | 官方 Claude SDK | `claude-haiku-4-5` | `claude-opus-4-8` | `anthropic` |
-| `gemini` | Gemini OpenAI 相容端點 | `gemini-2.5-flash-lite` | `gemini-4-argon` | 無 |
+| `gemini` | Gemini OpenAI 相容端點 | `gemini-4-neon` | `gemini-4-carbon` | 無 |
 
 ### 寄信（`engine/mailer.py`，深度掃描後按局處彙整寄送）
 
