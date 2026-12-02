@@ -103,7 +103,7 @@ pip install -r requirements.txt
 ### AI 供應商（依任務分流使用不同模型，送審前自動經 `mask_pii` 遮蔽個資）
 
 - **日常外部連結語意判讀（`ai_model`）**：高頻、大量外部網頁之 A/B/C 語意分類，建議設定高效能主力模型（如 `gemini-4-neon`，預設啟用 `reasoning_effort="low"` 兼顧準確度與回應速度；`ai_provider=gemini` 未填時預設 `gemini-4-neon`）。
-- **資安情資規則與清查腳本生成（`sec_watch_ai_model`，選填）**：低頻、需要深度推理與撰寫正規表示式之 `sec_watch` 任務，可獨立指定高階推理模型（如 `gemini-4-carbon`，預設啟用 `reasoning_effort="high"`；留空時，`ai_provider=gemini` 預設用 `gemini-4-carbon`，其他供應商沿用 `ai_model`）。
+- **資安情資規則與清查腳本生成（`sec_watch_ai_model`，選填）**：低頻、需要深度推理與撰寫正規表示式之 `sec_watch` 任務，可獨立指定高階推理模型（如 `gemini-4-carbon`，預設啟用 `reasoning_effort="medium"`；留空時，`ai_provider=gemini` 預設用 `gemini-4-carbon`，其他供應商沿用 `ai_model`）。
 
 | `ai_provider` | 走法 | `ai_model`（外部連結初篩）範例 | `sec_watch_ai_model`（規則生成）範例 | 需裝套件 |
 |---|---|---|---|---|

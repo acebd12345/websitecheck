@@ -1802,8 +1802,8 @@ def _ask_ai_json(advisory_text: str) -> dict | None:
             ],
         }
         if webcheck_ai.is_gemini4_model(provider, model):
-            # Gemini 4 (Carbon / Neon) 忽略 temperature，資安規則生成預設啟用 high 推理深度
-            body["reasoning_effort"] = getattr(config, "SEC_WATCH_AI_REASONING_EFFORT", None) or "high"
+            # Gemini 4 (Carbon / Neon) 忽略 temperature；Carbon 官方預設 medium 推理深度(約 20 秒內穩定產出規則，避免 high 同步長考逾時)
+            body["reasoning_effort"] = getattr(config, "SEC_WATCH_AI_REASONING_EFFORT", None) or "medium"
         else:
             body["temperature"] = 0.0
         payload = json.dumps(body).encode("utf-8")
@@ -1816,7 +1816,7 @@ def _ask_ai_json(advisory_text: str) -> dict | None:
             },
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=180, context=_ssl_verified_context()) as resp:
+        with urllib.request.urlopen(req, timeout=300, context=_ssl_verified_context()) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         raw_ans = data["choices"][0]["message"].get("content") or ""
 
