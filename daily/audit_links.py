@@ -252,8 +252,11 @@ def crawl_internal(start_url, max_pages, links_log_path=None):
                     page_title = soup.title.string.strip()[:80]
                 for a in soup.find_all("a", href=True):
                     href = a["href"].strip()
-                    absu = urllib.parse.urljoin(final_url, href)
-                    absu = urllib.parse.urldefrag(absu)[0]
+                    try:
+                        absu = urllib.parse.urljoin(final_url, href)
+                        absu = urllib.parse.urldefrag(absu)[0]
+                    except ValueError:
+                        continue  # 擋畸形 href(如未閉合 IPv6 方括號/非法 port),避免整站中斷
                     # 只檢查 http/https,排除 opay:// jkos:// mailto: 等 App 協議
                     if not absu.lower().startswith(("http://", "https://")):
                         continue
@@ -461,8 +464,11 @@ def check_external(url, occs, content_whitelist=(), skip_hosts=()):
             kw for kw, pat in KEYWORD_PATTERNS if pat.search(body_lower)]
         if not hits and not whitelisted:
             # 深層路徑乾淨仍要驗根路徑:搶註者常只在首頁放賭博/色情
-            pu = urllib.parse.urlparse(r.url or url)
-            if pu.path not in ("", "/") or pu.query:
+            try:
+                pu = urllib.parse.urlparse(r.url or url)
+            except ValueError:
+                pu = None
+            if pu and (pu.path not in ("", "/") or pu.query):
                 rhits = _root_keyword_hits(final_host or host)
                 if rhits:
                     result["risk"] = "SUSPICIOUS"
