@@ -143,7 +143,7 @@ def today_batch(day_override=None):
         if n:
             name_map[n] = {
                 "url": str(r.get("網址", "")).strip(),
-                "org": str(r.get("局處", "")).strip(),
+                "org": str(r.get("主管機關") or r.get("局處") or "").strip(),
                 "method": str(r.get("內容抓取方式", "")).strip(),
             }
 

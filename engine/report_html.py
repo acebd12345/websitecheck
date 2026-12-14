@@ -137,7 +137,7 @@ def _load_site_list():
             if url:
                 mapping[url] = {
                     "name": (row.get("網站名稱") or "").strip(),
-                    "org": (row.get("局處") or "").strip(),
+                    "org": (row.get("主管機關") or row.get("局處") or "").strip(),
                 }
     return mapping
 

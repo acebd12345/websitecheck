@@ -1329,7 +1329,7 @@ def build_arch_inventory_report(item: dict, tech_match: dict, sev_reason: str) -
     for r in sites:
         u = (r.get("網址") or "").strip()
         nm = (r.get("網站名稱") or "").strip()
-        org = (r.get("局處") or "").strip()
+        org = (r.get("主管機關") or r.get("局處") or "").strip()
         email = (r.get("局處Email") or "").strip()
         csv_arch = (r.get("系統語言與架構") or "").strip()
         t_info = comp_tech.get(u) or {}
@@ -2631,7 +2631,7 @@ def run_task(task_id: str, write_sheet: bool = False, send_mail_flag: bool = Fal
     def _check_one(row):
         u = row["網址"].strip()
         nm = row.get("網站名稱", "").strip()
-        org = row.get("局處", "").strip()
+        org = (row.get("主管機關") or row.get("局處") or "").strip()
         email = row.get("局處Email", "").strip()
         html_txt, hdrs, err = _fetch_site_homepage(u, timeout=15)
         if err:

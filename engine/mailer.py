@@ -53,7 +53,7 @@ def load_org_email_map():
     if not os.path.exists(CSV_LIST):
         return m
     for row in csv.DictReader(open(CSV_LIST, encoding="utf-8-sig")):
-        org = row.get("局處", "").strip()
+        org = (row.get("主管機關") or row.get("局處") or "").strip()
         email = row.get("局處Email", "").strip()
         if org and email and "@" in email:
             m[org] = email
@@ -477,19 +477,37 @@ def send_relay(cfg, to, subject, html_body, attachments=None, cc=None, bcc=None)
         with open(att, "rb") as f:
             atts.append({"name": os.path.basename(att),
                          "data": base64.b64encode(f.read()).decode("ascii")})
-    payload = {"to": addrs, "subject": subject, "html": html_body, "attachments": atts}
-    if parse_recipients(cc):
-        payload["cc"] = parse_recipients(cc)     # 中繼 2026-10-13 起支援 cc/bcc
-    if parse_recipients(bcc):
-        payload["bcc"] = parse_recipients(bcc)
-    r = requests.post(f"{url}/send", json=payload,
-                      headers={"Authorization": f"Bearer {token}"},
-                      timeout=120, verify=verify)
-    try:
-        res = r.json()
-    except ValueError:
-        res = {"error": r.text[:200]}
-    if r.status_code != 200 or not res.get("ok"):
+    cc_addrs = parse_recipients(cc)
+    bcc_addrs = parse_recipients(bcc)
+    for _ in range(6):
+        payload = {"to": addrs, "subject": subject, "html": html_body, "attachments": atts}
+        if cc_addrs:
+            payload["cc"] = cc_addrs     # 中繼 2026-10-13 起支援 cc/bcc
+        if bcc_addrs:
+            payload["bcc"] = bcc_addrs
+        r = requests.post(f"{url}/send", json=payload,
+                          headers={"Authorization": f"Bearer {token}"},
+                          timeout=120, verify=verify)
+        try:
+            res = r.json()
+        except ValueError:
+            res = {"error": r.text[:200]}
+        if r.status_code == 200 and res.get("ok"):
+            break
+        err_msg = str(res.get("error") or "")
+        # 若同局處混有單一未放行外部信箱(如 gmail.com)，剔除該網域後讓其餘公務信箱續寄
+        m = re.search(r"收件網域不在允許清單:\s*([^\s,;]+)", err_msg) if r.status_code == 400 else None
+        if m:
+            bad_dom = m.group(1).strip().lower()
+            dropped = [a for a in addrs + cc_addrs + bcc_addrs if a.lower().endswith("@" + bad_dom)]
+            addrs = [a for a in addrs if not a.lower().endswith("@" + bad_dom)]
+            cc_addrs = [a for a in cc_addrs if not a.lower().endswith("@" + bad_dom)]
+            bcc_addrs = [a for a in bcc_addrs if not a.lower().endswith("@" + bad_dom)]
+            if dropped and addrs:
+                print(f"  ⚠ 略過中繼未放行網域({bad_dom}): {', '.join(dropped)}，其餘收件人續寄")
+                continue
+        raise RuntimeError(f"relay 寄信失敗 HTTP {r.status_code}: {err_msg}")
+    else:
         raise RuntimeError(f"relay 寄信失敗 HTTP {r.status_code}: {res.get('error')}")
     refused = res.get("refused") or {}
     ok = [a for a in addrs if a not in refused]

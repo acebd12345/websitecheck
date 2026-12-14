@@ -265,7 +265,7 @@ def main():
             if not url:
                 continue
             name = r.get("網站名稱","").strip()
-            org = r.get("局處","").strip()
+            org = (r.get("主管機關") or r.get("局處") or "").strip()
             method = r.get("內容抓取方式","").strip()
             is_comp = r.get("合規檢核","").strip() == "是"
             allsites.append((name, url, org, method, is_comp))
