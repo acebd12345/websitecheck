@@ -348,6 +348,15 @@ def _risk_pill(row):
     return f'<span class="pill" style="background:{color}">{_h(risk)}</span>'
 
 
+def _url_cell_html(url, max_text=160, max_href=500):
+    """將連結轉為表格用 HTML；過長網址截斷顯示、避免 Playwright 轉 PDF 膨脹暴增。"""
+    s = str(url or "")
+    disp = _h(s[:max_text] + "…") if len(s) > max_text else _h(s)
+    if len(s) > max_href:
+        return f'<span class="u">{disp}</span> <span class="n">（共 {len(s)} 字，完整見 CSV）</span>'
+    return f'<a href="{_h(s)}" target="_blank">{disp}</a>'
+
+
 def _locations_html(all_locations_str):
     """把 all_locations 欄（\\n 分行）轉成 <ul>。"""
     if not all_locations_str:
@@ -355,7 +364,9 @@ def _locations_html(all_locations_str):
     lines = [l.strip() for l in str(all_locations_str).split("\n") if l.strip()]
     if not lines:
         return ""
-    items = "".join(f"<li>{_h(l)}</li>" for l in lines[:20])
+    items = "".join(
+        f"<li>{_h(l[:240] + '…' if len(l) > 240 else l)}</li>" for l in lines[:20]
+    )
     extra = f"<li>…（共 {len(lines)} 處）</li>" if len(lines) > 20 else ""
     return f'<div class="occ"><ul>{items}{extra}</ul></div>'
 
@@ -482,7 +493,7 @@ def generate_site_report(site_url, site_info, verified, out_dir,
         locs = _locations_html(row.get("all_locations", ""))
         rows_html.append(
             f"<tr><td>{_risk_pill(row)}</td>"
-            f'<td><a href="{_h(url)}" target="_blank">{_h(url)}</a></td>'
+            f"<td>{_url_cell_html(url)}</td>"
             f"<td>{_h(status)}</td>"
             f"<td>{_h(note)}</td>"
             f"<td>{locs}</td></tr>"
@@ -510,7 +521,7 @@ def generate_site_report(site_url, site_info, verified, out_dir,
             url = row.get("url", "")
             reason = row.get("_ai_reason", "")
             ex_rows.append(
-                f'<tr><td><a href="{_h(url)}" target="_blank">{_h(url)}</a></td>'
+                f"<tr><td>{_url_cell_html(url)}</td>"
                 f"<td>{_h(reason)}</td></tr>"
             )
         appendix = (
@@ -646,8 +657,8 @@ def generate_city_report(sites, verified, dir_info, daily_problems, out_dir, day
             f'<div class="hj" style="border-left-color:{bc}">'
             f'<div class="hjt" style="color:{bc}">{_h(site)}（{_h(org)}）</div>'
             f'<table class="hjtab"><tr><th>問題外連</th>'
-            f'<td><a href="{_h(url)}" target="_blank">{_h(url)}</a></td></tr>'
-            f'<tr><th>本府問題頁</th><td><a href="{_h(found_on)}" target="_blank">{_h(found_on)}</a></td></tr>'
+            f'<td>{_url_cell_html(url)}</td></tr>'
+            f'<tr><th>本府問題頁</th><td>{_url_cell_html(found_on)}</td></tr>'
             f'<tr><th>AI研判</th><td>{_h(reason)}</td></tr>'
             f'<tr><th>型態</th><td>{_h(vtype)}</td></tr>'
             f'<tr><th>事證</th><td>{_h(evidence)}</td></tr></table></div>'
@@ -746,7 +757,7 @@ def generate_city_report(sites, verified, dir_info, daily_problems, out_dir, day
             trs.append(
                 f"<tr><td>{_risk_pill(r)}</td>"
                 f"<td>{_h(site)}</td>"
-                f'<td><a href="{_h(url)}" target="_blank">{_h(url)}</a></td>'
+                f"<td>{_url_cell_html(url)}</td>"
                 f"<td>{_h(status)}</td>"
                 f"<td>{_h(note)}</td></tr>"
             )
@@ -809,7 +820,7 @@ def generate_city_report(sites, verified, dir_info, daily_problems, out_dir, day
             reason = r.get("_ai_reason", "")
             ex_rows.append(
                 f"<tr><td>{_h(site)}</td><td>{_h(org)}</td>"
-                f'<td><a href="{_h(url)}" target="_blank">{_h(url)}</a></td>'
+                f"<td>{_url_cell_html(url)}</td>"
                 f"<td>{_h(reason)}</td></tr>"
             )
         appendix_html = (

@@ -43,7 +43,27 @@ PAGINATION_PARAMS = {p.lower() for p in scan_settings.get("pagination_params")}
 SITEMAP_KW = ("sitemap", "網站導覽", "網頁導覽", "webmap")
 
 
+def _is_crawler_trap(url):
+    """擋無限相對路徑迴圈(同路徑段重複 >= 3 次、深度 > 12 或總長 > 1000)。"""
+    if not url or len(url) > 1000:
+        return True
+    try:
+        segs = [s.lower() for s in urllib.parse.urlsplit(url).path.split("/") if s]
+    except Exception:
+        return True
+    if len(segs) > 12:
+        return True
+    counts = {}
+    for s in segs:
+        counts[s] = counts.get(s, 0) + 1
+        if counts[s] >= 3:
+            return True
+    return False
+
+
 def _is_skip_url(url):
+    if _is_crawler_trap(url):
+        return True
     p = urllib.parse.urlparse(url).path.lower()
     return any(p.endswith(e) for e in SKIP_EXT)
 
@@ -85,8 +105,11 @@ def extract_links(html, base_url):
         href = a["href"]
         if not href or href.startswith(("#", "javascript:", "mailto:", "tel:")):
             continue
-        link = urllib.parse.urljoin(base_url, href).split("#")[0]
-        dom = urllib.parse.urlparse(link).netloc
+        try:
+            link = urllib.parse.urljoin(base_url, href).split("#")[0]
+            dom = urllib.parse.urlparse(link).netloc
+        except ValueError:
+            continue
         if not dom:
             continue
         (internal if dom == base_dom else external).add(link)
@@ -119,8 +142,12 @@ def sitemap_links(html, sitemap_url):
                 href = a["href"]
                 if href.startswith(("#", "javascript:", "mailto:", "tel:")):
                     continue
-                link = urllib.parse.urljoin(sitemap_url, href).split("#")[0]
-                if urllib.parse.urlparse(link).netloc == base_dom:
+                try:
+                    link = urllib.parse.urljoin(sitemap_url, href).split("#")[0]
+                    link_dom = urllib.parse.urlparse(link).netloc
+                except ValueError:
+                    continue
+                if link_dom == base_dom:
                     links.add(link)
             if links:
                 return links
@@ -184,15 +211,15 @@ def crawl_site(start_url, name="", max_depth=1, check_external=True, allow_rende
         home_ext |= sm_ext
         if links:
             for lk in links:
-                if lk not in visited:
+                if lk not in visited and not _is_skip_url(lk):
                     queue.append((lk, 1))
         else:
             for lk in home_int:
-                if lk not in visited:
+                if lk not in visited and not _is_skip_url(lk):
                     queue.append((lk, 1))
     else:
         for lk in home_int:
-            if lk not in visited:
+            if lk not in visited and not _is_skip_url(lk):
                 queue.append((lk, 1))
 
     all_external = set(home_ext)
@@ -220,7 +247,7 @@ def crawl_site(start_url, name="", max_depth=1, check_external=True, allow_rende
         all_external |= external
         if depth < max_depth:
             for lk in internal:
-                if lk not in visited:
+                if lk not in visited and not _is_skip_url(lk):
                     queue.append((lk, depth + 1))
 
     # ── 外部連結狀態檢查(併發) ──

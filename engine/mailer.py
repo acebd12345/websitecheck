@@ -216,6 +216,10 @@ def build_mail_html(org, problems, stamp, pin=None):
                 out = [fo]
         return out
 
+    def _short_url(u, limit=240):
+        s = str(u or "")
+        return (s[:limit] + f"…（共 {len(s)} 字，完整見 CSV）") if len(s) > limit else s
+
     def item(p, idx=None):
         head = f"{idx}. " if idx else ""
         risk_line = (f"<div style='color:#a32d2d'>風險:{html.escape(p['_risk'])}</div>"
@@ -223,12 +227,14 @@ def build_mail_html(org, problems, stamp, pin=None):
         urls = page_urls(p)
         shown = urls[:8]
         links = "".join(
-            f"<div style='font-size:9pt'>· <a href='{html.escape(u)}'>{html.escape(u)}</a></div>"
+            (f"<div style='font-size:9pt'>· <a href='{html.escape(u)}'>{html.escape(_short_url(u))}</a></div>"
+             if len(u) <= 500
+             else f"<div style='font-size:9pt'>· {html.escape(_short_url(u))}</div>")
             for u in shown)
         more = (f"<div style='font-size:9pt;color:#888'>…等共 {len(urls)} 個頁面</div>"
                 if len(urls) > 8 else "")
         return (f"<li style='margin-bottom:12px;list-style:none'>{head}"
-                f"<span style='word-break:break-all'>{html.escape(p['url'])}</span>"
+                f"<span style='word-break:break-all'>{html.escape(_short_url(p['url']))}</span>"
                 f"<div>狀態:{html.escape(p['_cause'])}</div>{risk_line}"
                 f"<div style='color:#0f6e56'>建議:{html.escape(p['_advice'])}</div>"
                 f"<div style='font-size:9pt;color:#888'>來源網站:{html.escape(p.get('site_name',''))}"
@@ -279,8 +285,8 @@ def build_mail_html(org, problems, stamp, pin=None):
         for p in update:
             fin = p.get("final_url", "") or ""
             P.append(f"<li style='margin-bottom:8px;list-style:none'>"
-                     f"<span style='word-break:break-all'>{html.escape(p['url'])}</span><br>"
-                     f"→ 建議更新為:<b style='word-break:break-all'>{html.escape(fin)}</b>"
+                     f"<span style='word-break:break-all'>{html.escape(_short_url(p['url']))}</span><br>"
+                     f"→ 建議更新為:<b style='word-break:break-all'>{html.escape(_short_url(fin))}</b>"
                      f"<div style='font-size:9pt;color:#888'>來源網站:{html.escape(p.get('site_name',''))}</div></li>")
         P.append("</ul>")
 
@@ -504,6 +510,30 @@ def send_mail(to, subject, html_body, attachments=None, cc=None, bcc=None):
         send_outlook(to, subject, html_body, attachments, cc, bcc)
 
 
+MAX_RAW_ATTACH_BYTES = 12 * 1024 * 1024  # 中繼上限 20MB JSON(base64 約放大 1.33 倍)，原始附件安全上限 12MB
+
+
+def _cap_attachments(csv_path, pdf_paths, max_bytes=MAX_RAW_ATTACH_BYTES, org=""):
+    """限制原始附件總大小不超過中繼上限：永遠優先保留 CSV，再由小到大納入 PDF，超重者略過並警告。"""
+    kept = []
+    total = 0
+    if csv_path and os.path.exists(csv_path):
+        sz = os.path.getsize(csv_path)
+        if sz <= max_bytes:
+            kept.append(csv_path)
+            total += sz
+        else:
+            print(f"  ⚠ [{org}] CSV 附件過大({sz/1024/1024:.1f} MB)，超過上限 {max_bytes/1024/1024:.0f} MB，略過")
+    valid_pdfs = [(os.path.getsize(p), p) for p in (pdf_paths or []) if p and os.path.exists(p)]
+    for sz, p in sorted(valid_pdfs, key=lambda x: x[0]):
+        if total + sz <= max_bytes:
+            kept.append(p)
+            total += sz
+        else:
+            print(f"  ⚠ [{org}] 略過超重 PDF 附件 {os.path.basename(p)} ({sz/1024/1024:.1f} MB)，避免超過中繼上限(已保留 CSV 明細)")
+    return kept
+
+
 def _build_report_pdfs(org, problems, base):
     """用既有 report_html 產該局處(這次有問題的站)的正式報告 → 轉 PDF。
     回 PDF 路徑 list;任何失敗回 [](呼叫端會退回信件彙整 PDF)。"""
@@ -607,17 +637,15 @@ def run(outdir, mail_to=None, dry_run=False):
                 print(f"            - [{p['risk']}]{vtag} {p['url'][:60]}")
             continue
 
-        # 附件:異常明細 CSV + 該局處「正式報告」(report_html 產,轉 PDF)
+        # 附件:異常明細 CSV + 該局處「正式報告」(report_html 產,轉 PDF)，並控管總大小不踩中繼 20MB 上限
         base = os.path.join(outdir, f"mail_{org.replace(' ', '_')}")
         csv_path = write_org_csv(problems, base + ".csv")
-        attachments = [csv_path]
         report_pdfs = _build_report_pdfs(org, problems, base)
-        if report_pdfs:
-            attachments += report_pdfs
-        else:                                   # 報告產不出來→退回信件彙整轉 PDF,不中斷
-            fallback = html_to_pdf(body, base + ".pdf")
-            if fallback:
-                attachments.append(fallback)
+        attachments = _cap_attachments(csv_path, report_pdfs, org=org)
+        if not any(a.lower().endswith(".pdf") for a in attachments):  # 無任何正式報告 PDF 被納入(產失敗或全數超重)→改附輕量信件摘要 PDF
+            fallback_pdf = html_to_pdf(body, base + ".pdf")
+            if fallback_pdf:
+                attachments = _cap_attachments(csv_path, [fallback_pdf], org=org)
 
         # 密件副本:override(測試)時不帶,免得測試信寄給別人
         bcc = None if override else org_bcc.get(org)

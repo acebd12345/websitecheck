@@ -129,6 +129,24 @@ def _is_pagination_url(url):
     except Exception:
         return False
 
+
+def _is_crawler_trap_url(url):
+    """擋無限相對路徑迴圈(如 /video_detail/31/en/video_detail/31/en/...)與超長網址陷阱。"""
+    if not url or len(url) > 1000:
+        return True
+    try:
+        segs = [s.lower() for s in urllib.parse.urlsplit(url).path.split("/") if s]
+    except Exception:
+        return True
+    if len(segs) > 12:
+        return True
+    counts = {}
+    for s in segs:
+        counts[s] = counts.get(s, 0) + 1
+        if counts[s] >= 3:
+            return True
+    return False
+
 CSV_COLS = ["risk", "url", "host", "trusted_gov", "dns", "status",
             "final_host_changed", "final_url", "title", "note",
             "occurrences", "found_on_title", "found_on", "anchor", "all_locations"]
@@ -172,6 +190,8 @@ def fetch_page(sess, page, start_host=""):
                 h = norm_host(nxt)
                 if start_host and h and h != start_host:
                     return ("EXT_REDIRECT", page, nxt)
+                if _is_crawler_trap_url(nxt):
+                    return None
                 cur = nxt
                 continue
             break
@@ -264,7 +284,7 @@ def crawl_internal(start_url, max_pages, links_log_path=None):
                     if not _valid_host(host):
                         continue  # 擋畸形 host(雙 scheme/亂碼 TLD),不進外連清單
                     if host == start_host:
-                        if absu not in seen_pages and not _is_pagination_url(absu):
+                        if absu not in seen_pages and not _is_pagination_url(absu) and not _is_crawler_trap_url(absu):
                             seen_pages.add(absu)
                             referrer[absu] = {"found_on": final_url, "page_title": page_title,
                                               "anchor": a.get_text(strip=True)[:50]}
